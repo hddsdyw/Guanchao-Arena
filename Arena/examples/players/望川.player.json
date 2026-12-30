@@ -1,0 +1,8 @@
+{
+  "format": "arena.player.v1",
+  "id": "demo-river",
+  "name": "望川",
+  "family": "GPT",
+  "model": "offline-v1",
+  "adapter": "offline"
+}

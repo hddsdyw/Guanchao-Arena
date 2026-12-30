@@ -1,0 +1,8 @@
+{
+  "format": "arena.player.v1",
+  "id": "demo-tide",
+  "name": "听潮",
+  "family": "Gemini",
+  "model": "offline-v1",
+  "adapter": "offline"
+}
