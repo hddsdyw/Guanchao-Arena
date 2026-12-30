@@ -1,0 +1,13 @@
+bin/
+obj/
+artifacts/
+.local/
+.vs/
+*.user
+.env*
+players.json
+result.json
+error.json
+PlayerConnections.json
+*.keys.json
+keys.json
