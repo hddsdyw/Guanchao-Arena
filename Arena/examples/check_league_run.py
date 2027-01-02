@@ -60,6 +60,9 @@ with tempfile.TemporaryDirectory() as tmp:
     f1 = Path(tmp) / "full"
     f1.mkdir()
     b1 = shutil.copy2(exe, f1)
+    audience = f1 / ".local/AudienceLink" / ("b" * 32)
+    audience.mkdir(parents=True)
+    (audience.parent / "enabled").write_text(audience.name, encoding="ascii")
     seats = standard_seats()
     cfg1 = f1 / "league.json"
     cfg1.write_text(json.dumps({
@@ -71,6 +74,7 @@ with tempfile.TemporaryDirectory() as tmp:
     res = run(b1, "--league", str(cfg1), code=0)
     assert res["protocol"] == "arena.league.run.v1"
     assert not res["hasErrors"] and len(res["fixtures"]) == 15
+    assert not list(audience.iterdir()), "league matches appeared in the single-match spectator feed"
     assert res["schedule"]["familyMirrorMatches"] == 3
     assert res["peakActiveCalls"] <= 2
     expected = {}

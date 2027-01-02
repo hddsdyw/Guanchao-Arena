@@ -134,10 +134,12 @@ internal static class MatchHost
         var fullRoot = Path.GetFullPath(root);
         Directory.CreateDirectory(fullRoot);
         var gate = LedgerGates.GetOrAdd(fullRoot, static _ => new object());
-        lock (gate)
+        var budget=Guanchao.Events.RetryBudget.ForLock();
+        bool onUi=SynchronizationContext.Current is System.Windows.Threading.DispatcherSynchronizationContext;
+        if(!Monitor.TryEnter(gate,onUi?0:budget.Remaining))throw new IOException("本机账本繁忙，请稍后核对。");
+        try
         {
             var lockPath = Path.Combine(fullRoot, "ledger.lock");
-            var sw = Stopwatch.StartNew();
             FileStream? fileLock = null;
             while (fileLock == null)
             {
@@ -145,9 +147,12 @@ internal static class MatchHost
                 {
                     fileLock = File.Open(lockPath, FileMode.OpenOrCreate, FileAccess.ReadWrite, FileShare.None);
                 }
-                catch (IOException ex) when (IsLockSharingViolation(ex) && sw.ElapsedMilliseconds < 10000)
+                catch (IOException ex) when (!onUi && IsLockSharingViolation(ex))
                 {
-                    Thread.Sleep(15);
+                    int delay=budget.Take(default);
+                    if(delay<0)throw;
+                    Thread.Sleep(delay);
+                    if(budget.Remaining==0)throw;
                 }
             }
             using (fileLock)
@@ -155,6 +160,7 @@ internal static class MatchHost
                 return action();
             }
         }
+        finally {Monitor.Exit(gate);}
     }
 
     private static void WithLedgerLock(string root, Action action)
@@ -327,7 +333,7 @@ internal static class MatchHost
         var hash = Convert.ToHexString(SHA256.HashData(bytes));
         var cfg = JsonSerializer.Deserialize<Config>(Encoding.UTF8.GetString(bytes).TrimStart((char)0xFEFF), Json)
             ?? throw new InvalidDataException("选手配置无效");
-        return RunMatch(cfg, hash, null, progress, token, resume, skip);
+        return RunMatch(cfg, hash, null, progress, token, resume, skip, spectatorHome: PlayerCards.Home);
     }
 
     internal static async Task<Game> RunMatch(
@@ -342,7 +348,8 @@ internal static class MatchHost
         Func<int, string, object, CancellationToken, Task<JsonElement>>? customAsk = null,
         string? explicitMatchId = null,
         Action<MatchProgressUpdate>? onUpdate = null,
-        Func<int, Participant, CancellationToken, Task>? initialize = null)
+        Func<int, Participant, CancellationToken, Task>? initialize = null,
+        string? spectatorHome = null)
     {
         var pool = ValidateConfig(cfg, requirePlayersExist: customAsk == null);
         RandomNumberGenerator.Shuffle(pool.AsSpan());
@@ -379,6 +386,9 @@ internal static class MatchHost
             return g;
         });
 
+        // Leagues can use the default ledger too. Only individual match entry
+        // points opt into checking the local public channel.
+        var audience = spectatorHome == null ? null : AudienceLink.Begin(spectatorHome, game, resume != null);
         void Persist() => WithLedgerLock(effectiveRoot, () => WriteUnlocked(PathFor(game.MatchId, effectiveRoot), game));
         void TryPersist()
         {
@@ -391,6 +401,7 @@ internal static class MatchHost
         {
             game.Pending = null;
             Persist();
+            audience?.Publish(game);
             // Take an immutable public snapshot here, before a later decision can mutate the game.
             progress?.Report(new(Items: Archive.Timeline(game, judge: false)));
             if (onUpdate == null) return;
@@ -463,6 +474,7 @@ internal static class MatchHost
                 try { p?.Dispose(); } catch (Exception) { game.Error = "CleanupFailed"; }
             if (game.Error == "CleanupFailed") TryPersist();
         }
+        audience?.Publish(game, final: true);
         int finalRound = game.Events.Count > 0 ? game.Events[^1].Round : 0;
         onUpdate?.Invoke(new MatchProgressUpdate(game.MatchId, -1, game.Error == null ? "completed" : "error", finalRound, game.Stage, game.Error));
         return game;

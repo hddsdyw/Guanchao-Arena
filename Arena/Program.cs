@@ -51,6 +51,16 @@ public partial class MainWindow : Window
         }
         if (args is ["--opening", var path])
             return PlayerProtocol.Run(path).GetAwaiter().GetResult();
+        if (args is ["--watch-public", var generation, var matchId])
+        {
+            if (!ArenaProtocol.PublicProgress.Token(matchId) || !ArenaProtocol.PublicProgress.Token(generation)) return 2;
+            return new Application().Run(new PublicWatch(PlayerCards.Home, generation, matchId));
+        }
+        if (args is ["--lineup", var saved])
+        {
+            if (!ArenaProtocol.PublicProgress.Token(saved)) return 2;
+            return new Application().Run(new ArenaWindow(savedGeneration: saved));
+        }
         if (args.Length > 0 && args is not ["--self-test"])
         {
             try
@@ -78,6 +88,7 @@ public partial class MainWindow : Window
             {
                 Opening.Check();
                 PlayerChecks.Run();
+                AudienceChecks.Run();
                 MatchChecks.Run(); ArchiveChecks.Run();
                 LeagueChecks.Run();
                 LeagueRunChecks.Run();

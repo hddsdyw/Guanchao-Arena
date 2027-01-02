@@ -81,7 +81,8 @@ internal sealed record CardMatch(Config Config, string Hash, PlayerCard[] Cards)
             secrets[i] = keys.For(card);
         }
         return MatchHost.RunMatch(Config, Hash, root, progress, stop, initialize: (i, player, token) =>
-            secrets[i].IsEmpty ? Task.CompletedTask : player.SendKey(secrets[i], token));
+            secrets[i].IsEmpty ? Task.CompletedTask : player.SendKey(secrets[i], token),
+            spectatorHome: root == null ? PlayerCards.Home : null);
     }
 }
 

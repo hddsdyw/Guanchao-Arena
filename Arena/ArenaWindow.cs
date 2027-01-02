@@ -32,7 +32,7 @@ internal sealed partial class ArenaWindow : Window
     private bool Busy => _cts != null;
     private bool Watching => _replay != null;
 
-    public ArenaWindow(KeyRing? ring = null)
+    public ArenaWindow(KeyRing? ring = null, string? savedGeneration = null)
     {
         Title = "观潮竞技场 · 本机展示局";
         Width = 980; Height = 720; MinWidth = 760; MinHeight = 540;
@@ -88,7 +88,12 @@ internal sealed partial class ArenaWindow : Window
         root.Children.Add(_surface);
         Content = root;
         LeaveReplay();
-        Loaded += (_, _) => { _keys.Restore(); _setup.Render(); };
+        Loaded += (_, _) =>
+        {
+            _keys.Restore();
+            if (savedGeneration != null) _setup.LoadPair(savedGeneration);
+            else _setup.Render();
+        };
         Closed += (_, _) => _keys.Dispose();
         Closing += OnClosing;
     }

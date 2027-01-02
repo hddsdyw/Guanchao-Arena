@@ -5,6 +5,7 @@ using System.Windows.Controls;
 using System.Windows.Input;
 using System.Windows.Media;
 using Microsoft.Win32;
+using ArenaProtocol;
 using static Guanchao.Arena.ArenaStyle;
 
 namespace Guanchao.Arena;
@@ -22,6 +23,9 @@ internal sealed class MatchSetup : UserControl
     private readonly TextBlock hint = Label("", 14, Muted);
     private readonly TextBlock keyStatus = Label("", 13, Muted);
     private readonly Button start, swap;
+    private readonly CheckBox link = new() { Content = "允许本机观战联动", VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(0, 0, 16, 0) };
+    private readonly Button savePair, loadPair;
+    private readonly TextBlock linkStatus = Label("", 13, Muted);
     private string PlayersFolder => Path.Combine(home, "Players");
 
     internal MatchSetup(Window owner, KeyRing ring, Func<CardMatch, Task> play, string? home = null)
@@ -91,8 +95,48 @@ internal sealed class MatchSetup : UserControl
         }));
         status.Children.Add(keyStatus);
         body.Children.Add(status);
+        var sharing = new WrapPanel { Margin = new Thickness(0, 10, 0, 3) };
+        sharing.Children.Add(link);
+        savePair = ArenaStyle.Button("保存当前对阵", (_, _) =>
+        {
+            try
+            {
+                AudienceLink.SavePair(this.home, PublicProgress.Active(this.home), Prepare());
+                Render();
+                linkStatus.Text = "已保存这两张公开选手卡。载入后仍需确认开赛，不保存密钥、启动参数或授权。";
+            }
+            catch (Exception e) { Error(Explain(e)); }
+        });
+        loadPair = ArenaStyle.Button("载入对阵", (_, _) => LoadPair(PublicProgress.Active(this.home)));
+        sharing.Children.Add(savePair);
+        sharing.Children.Add(loadPair);
+        link.Click += (_, _) =>
+        {
+            try { AudienceLink.Configure(this.home, link.IsChecked == true); Render(); }
+            catch (Exception) { Render(); Error("联动设置未能保存，请检查本机目录。"); }
+        };
+        body.Children.Add(sharing);
+        body.Children.Add(linkStatus);
         Content = new ScrollViewer { Content = body, VerticalScrollBarVisibility = ScrollBarVisibility.Auto };
         Render();
+    }
+
+    internal void LoadPair(string generation)
+    {
+        try
+        {
+            var cards = AudienceLink.LoadPair(home, generation);
+            slots[0] = new(cards[0]);
+            slots[1] = new(cards[1]);
+            Render();
+            linkStatus.Text = "已载入保存时的两张公开选手卡。请核对接入和费用，点击“开始比赛”后再确认。";
+        }
+        catch (Exception e)
+        {
+            slots[0] = slots[1] = null;
+            Render();
+            Error(Explain(e));
+        }
     }
 
     internal void Demo()
@@ -245,6 +289,12 @@ internal sealed class MatchSetup : UserControl
         }
         keyStatus.Text = keys.Count == 0 && !keys.Remembered ? "仅 API 选手需要。订阅选手使用本机登录。" : keys.Status;
         ArenaStyle.Show(start, ready);
+        var generation = PublicProgress.Active(home);
+        link.IsChecked = generation != "";
+        ArenaStyle.Show(savePair, ready && generation != "");
+        ArenaStyle.Show(loadPair, PublicProgress.HasLineup(home, generation));
+        linkStatus.Text = generation == "" ? "开启后本机助手可查看新单场的匿名进度，打开观战和回放。不会发送给外部服务。" :
+            "仅共享新单场的编号、轮次和阶段。保存对阵会替换上次选择，关闭联动后旧对局不再显示。";
     }
 
     private async void Start(object sender, RoutedEventArgs e)

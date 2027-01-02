@@ -164,3 +164,35 @@ for line in sys.stdin.buffer:
     assert not any("sealed" in line for line in run("--replay",
         folder / ".local/Matches" / (interrupted["matchId"]+".json"),"public","all"))
     print("PASS timeout, crashed player, disabled review budget, sealed note")
+
+# Exercise the actual single-match entry point with the packaged demo seats.
+# Nothing is read from, or written to, the original executable's data directory.
+with tempfile.TemporaryDirectory(prefix="arena-spectator-") as tmp:
+    folder = Path(tmp)
+    binary = shutil.copy2(exe, folder)
+    cards = [read(source / "examples/players" / (name + ".player.json")) for name in ("望川", "听潮")]
+    if any(c["adapter"] != "offline" or c["model"] != "offline-v1" for c in cards):
+        raise ValueError("only local demo seats are allowed")
+    path = folder / "demo.json"
+    store(path, {
+        "seats": [{k: c[k] for k in ("id", "name", "family", "model")} for c in cards],
+        "players": [{"exe": str(binary), "args": ["--builtin-player", json.dumps(c)]} for c in cards],
+    })
+    public = folder / ".local/AudienceLink"
+    before = run("--match", path)
+    assert before["points"] is not None and not public.exists()
+    channel = public / ("a" * 32)
+    channel.mkdir(parents=True)
+    (public / "enabled").write_text(channel.name, encoding="ascii")
+    game = run("--match", path)
+    snapshot, = channel.glob("*.event")
+    raw = snapshot.read_text(encoding="ascii")
+    version, mid, revision, dialogue_round, stage, state, updated = raw.split("|")
+    assert version == "A1" and mid == game["matchId"] == snapshot.stem
+    assert state == "done" and int(dialogue_round) == game["events"][-1]["round"]
+    assert int(stage) == game["stage"] and int(revision) > 1 and int(updated) > 0
+    (public / "enabled").write_text("-", encoding="ascii")
+    after = run("--match", path)
+    assert after["points"] is not None and list(public.rglob("*.event")) == [snapshot]
+    assert snapshot.read_text(encoding="ascii") == raw
+    print("PASS standalone demo matches before, during and after spectator opt-in")
